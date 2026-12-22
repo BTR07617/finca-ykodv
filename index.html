@@ -41,6 +41,9 @@ dialog::backdrop{background:#0008}
 .banner{background:#f1e7c8;border:1px solid #c9b98a;padding:10px 12px;margin:8px 0}
 .chip{display:inline-block;background:var(--suave);border:1px solid var(--linea);padding:3px 10px;margin:3px 4px 3px 0;font-size:15px}
 .ev{border-left:4px solid var(--verde)}
+#gLista{max-height:38vh;overflow:auto;border:1px solid var(--linea);background:#fffdf8;margin:6px 0}
+.gfila{display:flex;align-items:center;gap:10px;font-weight:normal;margin:0;padding:10px 8px;border-bottom:1px solid var(--linea);font-size:16px}
+.gfila input{width:24px;height:24px;padding:0;flex:0 0 auto}
 </style>
 </head>
 <body>
@@ -72,7 +75,10 @@ function meses(s){
 function edad(s){
   const m = meses(s);
   if(m === null) return '';
-  return m>=12 ? `${Math.floor(m/12)} a ${m%12} m` : `${m} meses`;
+  const y = Math.floor(m / 12), r = m % 12;
+  const meses_ = n => n + (n === 1 ? ' mes' : ' meses');
+  if(y === 0) return m === 0 ? 'menos de 1 mes' : meses_(m);
+  return y + (y === 1 ? ' año' : ' años') + (r ? ' y ' + meses_(r) : '');
 }
 
 // ========= Qué se registra (aquí se agregan o cambian campos) =========
@@ -146,7 +152,7 @@ const SCHEMA = {
       {k:'valor', l:'Valor (₡), si hubo dinero', t:'number'},
       {k:'notas', l:'Notas (causa de muerte, etc.)', t:'textarea'}],
     title: r => `${r.animal} — ${r.tipo}`,
-    sub: r => [fmt(r.fecha), r.destino, r.valor ? money(r.valor) : '', r.retiroInformado ? 'En retiro, comprador informado' : ''].filter(Boolean).join(' · ')
+    sub: r => [fmt(r.fecha), r.destino, r.valor ? money(r.valor) : '', r.retiroInformado ? 'En retiro, comprador informado' : '', r.loteN > 1 ? 'Lote de ' + r.loteN + ' animales' : ''].filter(Boolean).join(' · ')
   },
   finanzas: {
     label:'Dinero', fields:[
@@ -253,9 +259,17 @@ function renderLista(){
     const sin = db.animales.filter(a => a.estado === 'Activo' && !nombres.includes(a.ubicacion)).length;
     resumenPot = `<div class="card"><div class="big">${db.potreros.length}</div>${db.potreros.length === 1 ? 'potrero' : 'potreros'} · ${ha(total)} ha en total${sin ? `<br><small>${sin} animal(es) activos sin potrero asignado</small>` : ''}</div>`;
   }
-  $('#main').innerHTML = resumenPot + `<input class="search" id="q" type="search" placeholder="Buscar..." value="${esc(q)}">` +
-    (rows.length ? rows.map(r => `<div class="card item" data-id="${r._id}"><b>${esc(S.title(r))}</b><small>${esc(S.sub(r))}</small></div>`).join('')
+  const tarjeta = r => `<div class="card item" data-id="${r._id}"><b>${esc(S.title(r))}</b><small>${esc(S.sub(r))}</small></div>`;
+  let cuerpo;
+  if(tab === 'animales' && rows.length){
+    const vivos = rows.filter(r => r.estado === 'Activo' || !r.estado), fuera = rows.filter(r => !(r.estado === 'Activo' || !r.estado));
+    cuerpo = vivos.map(tarjeta).join('') + (fuera.length ? `<h2>Vendidos, muertos y trasladados</h2>` + fuera.map(tarjeta).join('') : '');
+  } else cuerpo = rows.map(tarjeta).join('');
+  const botonGrupo = (!RO && (tab === 'animales' || tab === 'movimientos')) ? '<button class="btn sec" id="bGrupo">Movimiento de varios animales</button>' : '';
+  $('#main').innerHTML = resumenPot + botonGrupo + `<input class="search" id="q" type="search" placeholder="Buscar..." value="${esc(q)}">` +
+    (rows.length ? cuerpo
                  : `<p style="color:#666;text-align:center;margin-top:40px">Todavía no hay registros.<br>${RO ? '' : 'Toque el botón + Agregar.'}</p>`);
+  const bg = $('#bGrupo'); if(bg) bg.onclick = () => abrirGrupo();
   $('#q').oninput = e => { q = e.target.value; const pos = q.length; renderLista(); const i = $('#q'); i.focus(); i.setSelectionRange(pos,pos); };
   $('#main').querySelectorAll('.item').forEach(c => c.onclick = () => {
     if(tab === 'animales'){ ficha = c.dataset.id; render(); window.scrollTo(0,0); }
@@ -320,7 +334,7 @@ function renderResumen(){
       <div class="card"><div class="big">${hembras} / ${machos}</div>hembras / machos</div>
     </div>` +
     (Object.keys(cats).length ? `<div class="card"><small>Por categoría</small><br>${Object.entries(cats).map(([c,n]) => `<span class="chip">${esc(c)}: <b>${n}</b></span>`).join('')}</div>` : '') +
-    (db.potreros.length ? `<div class="card"><small>Potreros: ${db.potreros.length} · ${ha(db.potreros.reduce((s,p) => s + (Number(p.area)||0), 0))} ha</small><br>${db.potreros.map(p => `<span class="chip">${esc(p.nombre)}: <b>${enPotrero(p.nombre).length}</b></span>`).join('')}</div>` : '') +
+    (db.potreros.length ? `<h2>Animales por potrero</h2>` + db.potreros.slice().sort((a,b) => String(a.nombre).localeCompare(String(b.nombre), 'es', {numeric:true})).map(p => { const n = enPotrero(p.nombre).map(a => a.id).sort((x,y) => String(x).localeCompare(String(y), 'es', {numeric:true})); return `<div class="card"><b>${esc(p.nombre)}</b><small>${p.area ? ha(p.area) + ' ha · ' : ''}${n.length} ${n.length === 1 ? 'animal' : 'animales'}</small>${n.length ? `<div>${esc(n.join(', '))}</div>` : ''}</div>`; }).join('') + (() => { const nombres = db.potreros.map(p => p.nombre), sin = db.animales.filter(a => (a.estado === 'Activo' || !a.estado) && !nombres.includes(a.ubicacion)).map(a => a.id).sort((x,y) => String(x).localeCompare(String(y), 'es', {numeric:true})); return sin.length ? `<div class="card"><b>Sin potrero asignado</b><small>${sin.length} ${sin.length === 1 ? 'animal' : 'animales'}</small><div>${esc(sin.join(', '))}</div></div>` : ''; })() : '') +
     (retiros.length ? `<h2>En período de retiro</h2>` + retiros.map(x => `<div class="card"><b>${esc(x.id)}</b><small>No vender ni matar antes del ${fmt(x.f)}</small></div>`).join('') : '') +
     (sinPesar.length && db.animales.length ? `<h2>Sin pesar hace más de 30 días</h2><div class="card"><small>${sinPesar.length} animal(es): ${esc(sinPesar.slice(0,12).join(', '))}${sinPesar.length > 12 ? '…' : ''}</small></div>` : '') +
     `<h2>Salud: próximos 30 días</h2>` +
@@ -356,7 +370,7 @@ function renderMas(){
     </div>
     <div style="text-align:center;color:#6b665a;font-size:13px;margin-top:28px;padding-top:14px;border-top:1px solid #cfc8b8;line-height:1.7">
       <div style="font-style:italic;font-size:14px">“Lo que no se mide no se mejora”</div>
-      <div style="letter-spacing:.08em">MI FINCA · Versión 3</div>
+      <div style="letter-spacing:.08em">MI FINCA · Versión 3.3</div>
       <div>© 2026 BTR</div>
     </div>`;
   if(RO){ $('#bSalir').onclick = salirLectura; }
@@ -442,6 +456,103 @@ function openForm(key, rec, pre){
     save(); dlg.close(); render();
   };
 }
+
+// ========= Movimiento de varios animales a la vez =========
+const porId = (x, y) => String(x).localeCompare(String(y), 'es', {numeric:true});
+function abrirGrupo(tipo0){
+  if(RO) return;
+  const dlg = $('#dlg'), sel = new Set();
+  const tipos = ['Cambio de potrero', 'Venta', 'Compra', 'Muerte', 'Traslado'];
+  const selPotrero = (name, req, vacio) => db.potreros.length
+    ? `<select name="${name}" ${req ? 'required' : ''}>${req ? '<option value="">Elija...</option>' : '<option value="">' + vacio + '</option>'}${db.potreros.map(p => `<option>${esc(p.nombre)}</option>`).join('')}</select>`
+    : `<input name="${name}" type="text" ${req ? 'required' : ''}>`;
+  dlg.innerHTML = `<form id="frmG"><h2 style="margin-top:0">Movimiento de varios animales</h2>
+    <label>Qué pasó</label><select name="tipo">${tipos.map(o => `<option ${o === tipo0 ? 'selected' : ''}>${o}</option>`).join('')}</select>
+    <label>Fecha</label><input name="fecha" type="date" value="${hoy()}" required>
+    <div id="gDestino"></div><div id="gValor"></div>
+    <label>Notas</label><input name="notas" type="text">
+    <div id="gAnimales"></div>
+    <button class="btn" type="submit">Guardar</button>
+    <button class="btn sec" type="button" id="bCanG">Cancelar</button></form>`;
+  const tipoAct = () => $('#frmG').elements.tipo.value;
+  function pintarCampos(){
+    const tp = tipoAct();
+    $('#gDestino').innerHTML =
+      tp === 'Cambio de potrero' ? `<label>Nuevo potrero</label>${selPotrero('destino', true)}` :
+      tp === 'Venta' ? `<label>Comprador (opcional)</label><input name="destino" type="text">` :
+      tp === 'Compra' ? `<label>Vendedor (opcional)</label><input name="destino" type="text"><label>Potrero donde quedan (opcional)</label>${selPotrero('potrero', false, '(sin potrero)')}` :
+      tp === 'Traslado' ? `<label>Destino (opcional)</label><input name="destino" type="text">` : '';
+    $('#gValor').innerHTML = (tp === 'Venta' || tp === 'Compra')
+      ? `<label>Precio (₡)</label><input name="valor" type="number" step="any" inputmode="decimal"><select name="modo" style="margin-top:6px"><option value="animal">Por cada animal</option><option value="total">Total de todos los animales</option></select>` : '';
+    if(tp === 'Compra'){
+      $('#gAnimales').innerHTML = `<label>Números de arete de los animales comprados</label><textarea name="ids" rows="3" placeholder="Separe con coma, espacio o renglón"></textarea>`;
+    } else {
+      $('#gAnimales').innerHTML = `<label>Animales <span id="gCuenta"></span></label>
+        <input id="gBuscar" type="search" placeholder="Buscar..." style="margin-bottom:6px">
+        <select id="gPot"><option value="">Todos los potreros</option>${db.potreros.map(p => `<option>${esc(p.nombre)}</option>`).join('')}${db.potreros.length ? '<option value="__sin">Sin potrero</option>' : ''}</select>
+        <div class="row" style="margin-top:6px"><button class="btn sec" type="button" id="gTodos">Elegir los que se ven</button><button class="btn sec" type="button" id="gNinguno">Quitar todos</button></div>
+        <div id="gLista"></div>`;
+      $('#gBuscar').oninput = pintarLista; $('#gPot').onchange = pintarLista;
+      $('#gTodos').onclick = () => { visibles().forEach(a => sel.add(a.id)); pintarLista(); };
+      $('#gNinguno').onclick = () => { sel.clear(); pintarLista(); };
+      $('#gLista').onchange = e => { const c = e.target; if(c.dataset.id){ c.checked ? sel.add(c.dataset.id) : sel.delete(c.dataset.id); cuenta(); } };
+      pintarLista();
+    }
+  }
+  const visibles = () => {
+    const f = ($('#gBuscar').value || '').toLowerCase(), pot = $('#gPot').value, nombres = db.potreros.map(p => p.nombre);
+    return db.animales.filter(a => a.estado === 'Activo' || !a.estado)
+      .filter(a => !f || (a.id + ' ' + (a.nombre || '')).toLowerCase().includes(f))
+      .filter(a => !pot || (pot === '__sin' ? !nombres.includes(a.ubicacion) : a.ubicacion === pot))
+      .sort((a, b) => porId(a.id, b.id));
+  };
+  const cuenta = () => { const c = $('#gCuenta'); if(c) c.textContent = '(' + sel.size + ' elegidos)'; };
+  function pintarLista(){
+    const v = visibles();
+    $('#gLista').innerHTML = v.length ? v.map(a => `<label class="gfila"><input type="checkbox" data-id="${esc(a.id)}" ${sel.has(a.id) ? 'checked' : ''}><span><b>${esc(a.id)}</b> <small>${esc([a.nombre, a.ubicacion].filter(Boolean).join(' · '))}</small></span></label>`).join('') : '<div style="padding:10px"><small>No hay animales con ese filtro.</small></div>';
+    cuenta();
+  }
+  pintarCampos();
+  dlg.showModal();
+  $('#bCanG').onclick = () => dlg.close();
+  $('#frmG').elements.tipo.onchange = pintarCampos;
+  $('#frmG').onsubmit = e => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target)), tp = d.tipo;
+    let ids;
+    if(tp === 'Compra'){
+      ids = [...new Set((d.ids || '').split(/[\s,;]+/).map(x => x.trim()).filter(Boolean))];
+      if(!ids.length){ alert('Escriba los números de arete de los animales comprados.'); return; }
+      const ya = ids.filter(i => db.animales.some(a => a.id === i));
+      if(ya.length){ alert('Estos números ya existen en Animales: ' + ya.join(', ') + '.\nCorrija la lista.'); return; }
+    } else {
+      ids = [...sel].sort(porId);
+      if(!ids.length){ alert('Elija al menos un animal.'); return; }
+    }
+    const n = ids.length;
+    let valores = ids.map(() => '');
+    if((tp === 'Venta' || tp === 'Compra') && d.valor !== '' && d.valor !== undefined && !isNaN(Number(d.valor))){
+      const v = Number(d.valor);
+      if(d.modo === 'total'){ const base = Math.floor(v / n), resto = Math.round(v - base * n); valores = ids.map((_, i) => base + (i < resto ? 1 : 0)); }
+      else valores = ids.map(() => v);
+    }
+    let enRetiro = [];
+    if(tp === 'Venta'){
+      enRetiro = ids.filter(i => { const rh = retiroHasta(i); return rh && rh > d.fecha; });
+      if(enRetiro.length && !confirm(`Estos animales están en período de retiro: ${enRetiro.join(', ')}.\n\nSe pueden vender si el comprador lo sabe.\n¿Ya se lo informó al comprador y desea registrar la venta?`)) return;
+    }
+    ids.forEach((id, i) => {
+      const rec = {_id: uid(), animal: id, fecha: d.fecha, tipo: tp, destino: d.destino || '', valor: valores[i] === '' ? '' : String(valores[i]), notas: d.notas || '', loteN: n};
+      if(enRetiro.includes(id)){ rec.retiroInformado = 'Sí'; rec.notas = (rec.notas + ' Vendido en período de retiro (hasta ' + fmt(retiroHasta(id)) + '); comprador informado.').trim(); }
+      db.movimientos.push(rec);
+      efectos('movimientos', rec);
+      if(tp === 'Compra' && d.potrero){ const a = db.animales.find(x => x.id === id); if(a) a.ubicacion = d.potrero; }
+    });
+    save(); dlg.close(); render();
+    alert(n + (n === 1 ? ' animal registrado.' : ' animales registrados.'));
+  };
+}
+
 $('#fab').onclick = () => openForm(tab);
 
 // ========= Respaldo, solo lectura y exportar =========
