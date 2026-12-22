@@ -311,7 +311,7 @@ function renderResumen(){
   const gas = suma(fm.filter(r => r.tipo === 'Gasto'), r => r.monto) + suma(mm.filter(r => r.tipo === 'Compra'), r => r.valor);
   const dias = db._ultimoRespaldo ? Math.floor((Date.now() - new Date(db._ultimoRespaldo)) / 864e5) : null;
   $('#main').innerHTML =
-    (!RO && (dias === null || dias >= 30) && (db.animales.length || db.salud.length) ? `<div class="banner">${dias === null ? 'Nunca ha hecho un respaldo.' : `Hace ${dias} días del último respaldo.`} Vaya a <b>Más</b> y envíe una copia por WhatsApp.</div>` : '') +
+    (!RO && (dias === null || dias >= 30) && (db.animales.length || db.salud.length) ? `<div class="banner">${dias === null ? 'Nunca ha hecho un respaldo.' : `Hace ${dias} días del último respaldo.`} Vaya a <b>Más</b> y toque <b>Descargar respaldo</b>; después envíe el archivo por WhatsApp.</div>` : '') +
     `<div class="grid">
       <div class="card"><div class="big">${activos.length}</div>animales activos</div>
       <div class="card"><div class="big">${hembras} / ${machos}</div>hembras / machos</div>
@@ -335,9 +335,8 @@ function renderMas(){
       <button class="btn" id="bSalir">Salir de solo lectura</button>
     </div>` : `
     <h2>Respaldo (muy importante)</h2>
-    <div class="card"><small>Los datos viven en este teléfono. Haga un respaldo cada mes y envíelo por WhatsApp o correo para no perder nada.</small>
-      <button class="btn" id="bShare">Enviar respaldo (WhatsApp / correo)</button>
-      <button class="btn sec" id="bJson">Descargar respaldo</button>
+    <div class="card"><small>Los datos viven solo en este teléfono. Cada mes toque <b>Descargar respaldo</b>: se guarda un archivo en la carpeta Descargas. Después envíe ese archivo a su WhatsApp o a otra persona, para no perder nada.</small>
+      <button class="btn" id="bJson">Descargar respaldo</button>
       <button class="btn sec" id="bImp">Restaurar desde un respaldo</button>
       <input type="file" id="fImp" accept=".json" hidden>
     </div>
@@ -357,8 +356,7 @@ function renderMas(){
     </div>`;
   if(RO){ $('#bSalir').onclick = salirLectura; }
   else {
-    $('#bShare').onclick = compartir;
-    $('#bJson').onclick = () => descargar(backupBlob(), nombreRespaldo());
+    $('#bJson').onclick = () => { descargar(backupBlob(), nombreRespaldo()); marcarRespaldo(); alert('Respaldo guardado: "' + nombreRespaldo() + '" en la carpeta Descargas.\n\nEnvíe ese archivo por WhatsApp (clip, Documento, Descargas) para tener una copia fuera del teléfono.'); render(); };
     $('#bImp').onclick = () => $('#fImp').click();
     $('#fImp').onchange = restaurar;
     $('#bRO').onclick = () => $('#fRO').click();
@@ -449,18 +447,6 @@ function descargar(blob, nombre){
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 function marcarRespaldo(){ db._ultimoRespaldo = new Date().toISOString(); save(); }
-async function compartir(){
-  const file = new File([backupBlob()], nombreRespaldo(), {type:'application/json'});
-  const bajar = (motivo, cod) => { descargar(file, file.name); marcarRespaldo(); alert(motivo + (cod ? ' (' + cod + ')' : '') + '\n\nSe descargó el archivo "' + file.name + '" en este teléfono (carpeta Descargas). Ábralo desde WhatsApp con el clip: Documento, y elíjalo de Descargas.'); };
-  const intentos = [file, new File([backupBlob()], nombreRespaldo().replace('.json', '.json.txt'), {type:'text/plain'})];
-  let ultimo = '';
-  for(const f of intentos){
-    if(!(navigator.canShare && navigator.canShare({files:[f]}))) continue;
-    try { await navigator.share({files:[f], title:'Respaldo Mi Finca'}); marcarRespaldo(); alert('Respaldo enviado.'); return; }
-    catch(e) { if(e && e.name === 'AbortError') return; ultimo = e && e.name ? e.name : 'error'; }
-  }
-  bajar(ultimo ? 'No se pudo abrir el menú para compartir.' : 'Este navegador no puede compartir el archivo directo.', ultimo);
-}
 function restaurar(e){
   const f = e.target.files[0]; if(!f) return;
   const r = new FileReader();
