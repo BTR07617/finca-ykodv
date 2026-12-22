@@ -293,14 +293,15 @@ function renderFicha(){
     </div>` +
     (rh && rh > t ? `<div class="banner">Período de retiro: no vender ni matar antes del <b>${fmt(rh)}</b>.</div>` : '') +
     (RO ? '' : `<div class="row"><button class="btn" data-a="controles">Pesar</button><button class="btn" data-a="salud">Tratar</button></div>
-    <div class="row"><button class="btn" data-a="reproduccion">Reproducción</button><button class="btn" data-a="movimientos">Mover / vender</button></div>
+    <div class="row"><button class="btn" data-a="reproduccion">Reproducción</button><button class="btn" data-a="movimientos" data-tipo="Cambio de potrero">Cambiar de potrero</button></div>
+    <button class="btn" data-a="movimientos" data-tipo="Venta">Vender u otro movimiento</button>
     <button class="btn sec" id="bEdit">Editar datos del animal</button>`) +
     `<h2>Historial</h2>` +
     (evs.length ? evs.map((e,i) => `<div class="card item ev" data-i="${i}"><b>${esc(e.t)}</b><small>${esc(fmt(e.f))}${e.s ? ' · ' + esc(e.s) : ''}</small></div>`).join('') : '<div class="card"><small>Todavía no hay eventos de este animal.</small></div>');
   $('#bBack').onclick = () => { ficha = null; render(); window.scrollTo(0,0); };
   if(!RO){
     const pre = {animal: a.id};
-    $('#main').querySelectorAll('[data-a]').forEach(b => b.onclick = () => openForm(b.dataset.a, null, b.dataset.a === 'controles' ? {...pre, tipo:'Peso (kg)'} : pre));
+    $('#main').querySelectorAll('[data-a]').forEach(b => b.onclick = () => openForm(b.dataset.a, null, b.dataset.a === 'controles' ? {...pre, tipo:'Peso (kg)'} : b.dataset.tipo ? {...pre, tipo:b.dataset.tipo} : pre));
     $('#bEdit').onclick = () => openForm('animales', a);
   }
   $('#main').querySelectorAll('.ev').forEach(c => c.onclick = () => { const e = evs[Number(c.dataset.i)]; openForm(e.k, e.r); });
@@ -370,7 +371,7 @@ function renderMas(){
     </div>
     <div style="text-align:center;color:#6b665a;font-size:13px;margin-top:28px;padding-top:14px;border-top:1px solid #cfc8b8;line-height:1.7">
       <div style="font-style:italic;font-size:14px">“Lo que no se mide no se mejora”</div>
-      <div style="letter-spacing:.08em">MI FINCA · Versión 3.3</div>
+      <div style="letter-spacing:.08em">MI FINCA · Versión 3.4</div>
       <div>© 2026 BTR</div>
     </div>`;
   if(RO){ $('#bSalir').onclick = salirLectura; }
@@ -422,12 +423,29 @@ function openForm(key, rec, pre){
     else if(f.t === 'number') inp = `<input ${base} type="number" step="any" inputmode="decimal" value="${esc(v)}">`;
     else if(f.t === 'date') inp = `<input ${base} type="date" value="${esc(v)}">`;
     else inp = `<input ${base} type="text" value="${esc(v)}">`;
+    if(key === 'movimientos' && f.k === 'destino') return '<div id="wDestino"></div>';
     return `<label>${f.l}</label>${inp}`;
   };
   dlg.innerHTML = `<form id="frm"><h2 style="margin-top:0">${rec ? 'Editar' : 'Nuevo'}: ${S.label}</h2>${S.fields.map(campo).join('')}
     <button class="btn" type="submit">Guardar</button>
     <button class="btn sec" type="button" id="bCan">Cancelar</button>
     ${rec ? '<button class="btn red" type="button" id="bDel">Borrar este registro</button>' : ''}</form>`;
+  if(key === 'movimientos'){
+    const frm = $('#frm');
+    const pintarDestino = () => {
+      const tp = frm.elements.tipo.value, w = $('#wDestino');
+      const actual = frm.elements.destino ? frm.elements.destino.value : (rec ? (rec.destino || '') : (pre.destino || ''));
+      if(tp === 'Muerte'){ w.innerHTML = ''; return; }
+      if(tp === 'Cambio de potrero' && db.potreros.length){
+        const op = db.potreros.map(x => x.nombre); if(actual && !op.includes(actual)) op.push(actual);
+        w.innerHTML = `<label>Nuevo potrero</label><select name="destino" required><option value="">Elija...</option>${op.map(o => `<option ${o === actual ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+      } else {
+        const et = tp === 'Venta' ? 'Comprador (opcional)' : tp === 'Compra' ? 'Vendedor (opcional)' : tp === 'Cambio de potrero' ? 'Nuevo potrero' : 'Destino (opcional)';
+        w.innerHTML = `<label>${et}</label><input name="destino" type="text" value="${esc(actual)}" ${tp === 'Cambio de potrero' ? 'required' : ''}>`;
+      }
+    };
+    frm.elements.tipo.onchange = pintarDestino; pintarDestino();
+  }
   dlg.showModal();
   $('#bCan').onclick = () => dlg.close();
   if(rec) $('#bDel').onclick = () => {
