@@ -187,12 +187,15 @@ const ha = n => Number(n).toLocaleString('es-CR', {maximumFractionDigits:2});
 const enPotrero = nombre => db.animales.filter(a => a.estado === 'Activo' && a.ubicacion === nombre);
 const unidad = tipo => { const m = /\(([^)]+)\)/.exec(tipo || ''); return m ? m[1] : 'kg'; };
 const pesos = id => db.controles.filter(r => r.animal === id && r.tipo === 'Peso (kg)' && r.valor !== '' && !isNaN(Number(r.valor))).sort((a,b) => (a.fecha||'').localeCompare(b.fecha||''));
-function gdp(id){
+function gdpTotal(id){
   const p = pesos(id); if(p.length < 2) return null;
-  const a = p[p.length-2], b = p[p.length-1];
-  const d = (new Date(b.fecha+'T12:00:00') - new Date(a.fecha+'T12:00:00')) / 864e5;
-  return d > 0 ? (Number(b.valor) - Number(a.valor)) / d : null;
+  const a = p[0], b = p[p.length-1];
+  const dias = Math.round((new Date(b.fecha+'T12:00:00') - new Date(a.fecha+'T12:00:00')) / 864e5);
+  if(!(dias > 0)) return null;
+  const kg = Number(b.valor) - Number(a.valor);
+  return {g: kg / dias, kg, dias, desde: a.fecha};
 }
+const gdp = id => { const r = gdpTotal(id); return r ? r.g : null; };
 function retiroHasta(id){
   let max = '';
   db.salud.forEach(r => { if(r.animal === id && Number(r.retiro) > 0){ const f = addDays(r.fecha, Number(r.retiro)); if(f > max) max = f; } });
@@ -262,7 +265,7 @@ function renderLista(){
 function renderFicha(){
   const a = db.animales.find(r => r._id === ficha);
   if(!a){ ficha = null; return renderLista(); }
-  const p = pesos(a.id), ult = p[p.length-1], g = gdp(a.id), rh = retiroHasta(a.id), t = hoy();
+  const p = pesos(a.id), ult = p[p.length-1], gt = gdpTotal(a.id), g = gt ? gt.g : null, rh = retiroHasta(a.id), t = hoy();
   const crias = db.animales.filter(x => x.madre === a.id).map(x => x.id);
   const evs = eventosDe(a.id);
   $('#main').innerHTML =
@@ -272,7 +275,7 @@ function renderFicha(){
       ${a.notas ? `<br><small>${esc(a.notas)}</small>` : ''}</div>
     <div class="grid">
       <div class="card"><small>Peso actual</small><div class="big">${ult ? esc(ult.valor) + ' kg' : '—'}</div><small>${ult ? fmt(ult.fecha) : 'Sin pesajes'}</small></div>
-      <div class="card"><small>Ganancia diaria</small><div class="big">${g === null ? '—' : dec(g)}</div><small>${g === null ? 'Faltan 2 pesajes' : 'kg al día (últimos 2 pesajes)'}</small></div>
+      <div class="card"><small>Ganancia diaria</small><div class="big">${g === null ? '—' : dec(g)}</div><small>${g === null ? 'Faltan pesajes' : `kg al día · ${gt.kg > 0 ? '+' : ''}${dec(gt.kg)} kg en ${gt.dias} días, desde el ${fmt(gt.desde)}`}</small></div>
     </div>` +
     (rh && rh > t ? `<div class="banner">Período de retiro: no vender ni matar antes del <b>${fmt(rh)}</b>.</div>` : '') +
     (RO ? '' : `<div class="row"><button class="btn" data-a="controles">Pesar</button><button class="btn" data-a="salud">Tratar</button></div>
@@ -296,7 +299,7 @@ function renderResumen(){
   const cats = {}; activos.forEach(a => { const c = categoria(a) || 'Sin clasificar'; cats[c] = (cats[c]||0) + 1; });
   const proximos = db.salud.filter(r => r.proxima && r.proxima <= lim).sort((a,b) => a.proxima.localeCompare(b.proxima)).slice(0,8);
   const retiros = activos.map(a => ({id:a.id, f:retiroHasta(a.id)})).filter(x => x.f > t).sort((a,b) => a.f.localeCompare(b.f));
-  const sinPesar = activos.filter(a => { const p = pesos(a.id); return !p.length || p[p.length-1].fecha < addDays(t, -60); }).map(a => a.id);
+  const sinPesar = activos.filter(a => { const p = pesos(a.id); return !p.length || p[p.length-1].fecha < addDays(t, -30); }).map(a => a.id);
   const partos = db.reproduccion
     .filter(r => r.evento === 'Monta' || r.evento === 'Inseminación')
     .filter(r => !db.reproduccion.some(x => x.animal === r.animal && x.fecha > r.fecha &&
@@ -311,7 +314,7 @@ function renderResumen(){
   const gas = suma(fm.filter(r => r.tipo === 'Gasto'), r => r.monto) + suma(mm.filter(r => r.tipo === 'Compra'), r => r.valor);
   const dias = db._ultimoRespaldo ? Math.floor((Date.now() - new Date(db._ultimoRespaldo)) / 864e5) : null;
   $('#main').innerHTML =
-    (!RO && (dias === null || dias >= 30) && (db.animales.length || db.salud.length) ? `<div class="banner">${dias === null ? 'Nunca ha hecho un respaldo.' : `Hace ${dias} días del último respaldo.`} Vaya a <b>Más</b> y toque <b>Descargar respaldo</b>; después envíe el archivo por WhatsApp.</div>` : '') +
+    (!RO && (dias === null || dias >= 30) && (db.animales.length || db.salud.length) ? `<div class="banner">${dias === null ? 'Nunca ha hecho un respaldo.' : `Hace ${dias} días del último respaldo.`} Vaya a <b>Más</b> y toque <b>Descargar respaldo</b>.</div>` : '') +
     `<div class="grid">
       <div class="card"><div class="big">${activos.length}</div>animales activos</div>
       <div class="card"><div class="big">${hembras} / ${machos}</div>hembras / machos</div>
@@ -319,7 +322,7 @@ function renderResumen(){
     (Object.keys(cats).length ? `<div class="card"><small>Por categoría</small><br>${Object.entries(cats).map(([c,n]) => `<span class="chip">${esc(c)}: <b>${n}</b></span>`).join('')}</div>` : '') +
     (db.potreros.length ? `<div class="card"><small>Potreros: ${db.potreros.length} · ${ha(db.potreros.reduce((s,p) => s + (Number(p.area)||0), 0))} ha</small><br>${db.potreros.map(p => `<span class="chip">${esc(p.nombre)}: <b>${enPotrero(p.nombre).length}</b></span>`).join('')}</div>` : '') +
     (retiros.length ? `<h2>En período de retiro</h2>` + retiros.map(x => `<div class="card"><b>${esc(x.id)}</b><small>No vender ni matar antes del ${fmt(x.f)}</small></div>`).join('') : '') +
-    (sinPesar.length && db.animales.length ? `<h2>Sin pesar hace más de 60 días</h2><div class="card"><small>${sinPesar.length} animal(es): ${esc(sinPesar.slice(0,12).join(', '))}${sinPesar.length > 12 ? '…' : ''}</small></div>` : '') +
+    (sinPesar.length && db.animales.length ? `<h2>Sin pesar hace más de 30 días</h2><div class="card"><small>${sinPesar.length} animal(es): ${esc(sinPesar.slice(0,12).join(', '))}${sinPesar.length > 12 ? '…' : ''}</small></div>` : '') +
     `<h2>Salud: próximos 30 días</h2>` +
     (proximos.length ? proximos.map(r => `<div class="card"><b>${esc(r.animal)} — ${esc(r.tipo)}</b><small class="${r.proxima < t ? 'warn' : ''}">${r.proxima < t ? 'VENCIDO · ' : ''}${fmt(r.proxima)} ${esc(r.producto||'')}</small></div>`).join('') : '<div class="card"><small>Nada pendiente.</small></div>') +
     `<h2>Partos estimados</h2><small>(283 días desde monta o inseminación)</small>` +
@@ -335,7 +338,7 @@ function renderMas(){
       <button class="btn" id="bSalir">Salir de solo lectura</button>
     </div>` : `
     <h2>Respaldo (muy importante)</h2>
-    <div class="card"><small>Los datos viven solo en este teléfono. Cada mes toque <b>Descargar respaldo</b>: se guarda un archivo en la carpeta Descargas. Después envíe ese archivo a su WhatsApp o a otra persona, para no perder nada.</small>
+    <div class="card"><small>Los datos viven solo en este teléfono. Haga un respaldo cada mes.</small>
       <button class="btn" id="bJson">Descargar respaldo</button>
       <button class="btn sec" id="bImp">Restaurar desde un respaldo</button>
       <input type="file" id="fImp" accept=".json" hidden>
@@ -346,7 +349,9 @@ function renderMas(){
       <input type="file" id="fRO" accept=".json" hidden>
     </div>`) + `
     <h2>Pasar a Excel</h2>
-    <div class="card"><small>Descargue una tabla para abrir en Excel o Google Sheets.</small>
+    <div class="card"><small>Todos los registros en un solo archivo de Excel, una hoja por pestaña.</small>
+      <button class="btn" id="bXlsx">Todos los registros</button>
+      <small>Una sola tabla (CSV):</small>
       ${KEYS.map(k => `<button class="btn sec" data-csv="${k}">${SCHEMA[k].label} (.csv)</button>`).join('')}
     </div>
     <div style="text-align:center;color:#6b665a;font-size:13px;margin-top:28px;padding-top:14px;border-top:1px solid #cfc8b8;line-height:1.7">
@@ -356,12 +361,13 @@ function renderMas(){
     </div>`;
   if(RO){ $('#bSalir').onclick = salirLectura; }
   else {
-    $('#bJson').onclick = () => { descargar(backupBlob(), nombreRespaldo()); marcarRespaldo(); alert('Respaldo guardado: "' + nombreRespaldo() + '" en la carpeta Descargas.\n\nEnvíe ese archivo por WhatsApp (clip, Documento, Descargas) para tener una copia fuera del teléfono.'); render(); };
+    $('#bJson').onclick = () => { descargar(backupBlob(), nombreRespaldo()); marcarRespaldo(); alert('Respaldo guardado en Descargas: ' + nombreRespaldo()); render(); };
     $('#bImp').onclick = () => $('#fImp').click();
     $('#fImp').onchange = restaurar;
     $('#bRO').onclick = () => $('#fRO').click();
     $('#fRO').onchange = abrirLectura;
   }
+  const bx = $('#bXlsx'); if(bx) bx.onclick = descargarExcel;
   $('#main').querySelectorAll('[data-csv]').forEach(b => b.onclick = () => csv(b.dataset.csv));
 }
 
@@ -478,6 +484,59 @@ function csv(key){
   const S = SCHEMA[key], c = v => '"' + String(v ?? '').replace(/"/g,'""') + '"';
   const lines = [S.fields.map(f => c(f.l)).join(',')].concat(db[key].map(r => S.fields.map(f => c(r[f.k])).join(',')));
   descargar(new Blob(['\ufeff' + lines.join('\n')], {type:'text/csv;charset=utf-8'}), `${key}-${hoy()}.csv`);
+}
+
+
+// ========= Excel (.xlsx) con todas las tablas, sin librerías =========
+const _crcT = (() => { const t = []; for(let n = 0; n < 256; n++){ let c = n; for(let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = u => { let c = 0xFFFFFFFF; for(let i = 0; i < u.length; i++) c = _crcT[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function zipStore(files){
+  const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+  const u16 = n => [n & 255, (n >> 8) & 255], u32 = n => [n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255];
+  for(const [name, text] of files){
+    const nb = enc.encode(name), d = enc.encode(text), crc = crc32(d);
+    const head = [...u32(0x04034b50), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(d.length), ...u32(d.length), ...u16(nb.length), ...u16(0)];
+    parts.push(Uint8Array.from(head), nb, d);
+    central.push(Uint8Array.from([...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(d.length), ...u32(d.length), ...u16(nb.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(off)]), nb);
+    off += head.length + nb.length + d.length;
+  }
+  const csize = central.reduce((s, x) => s + x.length, 0);
+  const end = Uint8Array.from([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(files.length), ...u16(files.length), ...u32(csize), ...u32(off), ...u16(0)]);
+  return new Blob([...parts, ...central, end], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+const xe = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+const colL = n => { let s = ''; n++; while(n > 0){ const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
+const serial = d => Math.round((Date.UTC(+d.slice(0,4), +d.slice(5,7) - 1, +d.slice(8,10)) - Date.UTC(1899, 11, 30)) / 864e5);
+function hojaXml(key){
+  const S = SCHEMA[key], rows = [];
+  rows.push('<row r="1">' + S.fields.map((f, i) => `<c r="${colL(i)}1" s="1" t="inlineStr"><is><t>${xe(f.l)}</t></is></c>`).join('') + '</row>');
+  db[key].forEach((r, ri) => {
+    const n = ri + 2;
+    rows.push(`<row r="${n}">` + S.fields.map((f, i) => {
+      const v = r[f.k], ref = colL(i) + n;
+      if(v === undefined || v === null || v === '') return '';
+      if(f.t === 'number' && !isNaN(Number(v))) return `<c r="${ref}"><v>${Number(v)}</v></c>`;
+      if(f.t === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(v)) return `<c r="${ref}" s="2"><v>${serial(v)}</v></c>`;
+      return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xe(v)}</t></is></c>`;
+    }).join('') + '</row>');
+  });
+  const cols = S.fields.map((f, i) => `<col min="${i+1}" max="${i+1}" width="${f.t === 'textarea' ? 40 : f.t === 'date' ? 14 : 20}" customWidth="1"/>`).join('');
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>' + cols + '</cols><sheetData>' + rows.join('') + '</sheetData></worksheet>';
+}
+function xlsxBlob(){
+  const nombres = KEYS.map(k => SCHEMA[k].label.replace(/[\\\/?*\[\]:]/g, ' y ').replace(/\s+y\s+/g, ' y ').slice(0, 31));
+  const files = [
+    ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' + KEYS.map((k, i) => `<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('') + '</Types>'],
+    ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+    ['xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' + nombres.map((n, i) => `<sheet name="${xe(n)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('') + '</sheets></workbook>'],
+    ['xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + KEYS.map((k, i) => `<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('') + `<Relationship Id="rId${KEYS.length+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>']
+  ];
+  KEYS.forEach((k, i) => files.push([`xl/worksheets/sheet${i+1}.xml`, hojaXml(k)]));
+  return zipStore(files);
+}
+function descargarExcel(){
+  descargar(xlsxBlob(), `finca-todos-los-registros-${hoy()}.xlsx`);
 }
 
 // ========= Arranque =========
