@@ -1,0 +1,497 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#2b4a35">
+<meta name="robots" content="noindex,nofollow">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<title>Mi Finca</title>
+<style>
+*{box-sizing:border-box}
+:root{--verde:#2b4a35;--tinta:#1d1d1b;--papel:#f6f3ec;--linea:#cfc8b8;--suave:#e9e4d6;--rojo:#8c1c13}
+body{margin:0;font-family:Georgia,"Times New Roman",serif;background:var(--papel);color:var(--tinta);font-size:17px;line-height:1.4}
+header{background:var(--verde);color:#fff;padding:12px 16px;position:sticky;top:0;z-index:5;border-bottom:3px double #c9b98a}
+header h1{margin:0;font-size:21px;font-weight:normal;letter-spacing:.06em;text-transform:uppercase}
+#roBar{font-size:14px;margin-top:6px;background:#f1e7c8;color:#4a3500;border:1px solid #c9b98a;padding:6px 10px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+#roBar button{border:1px solid #4a3500;background:#4a3500;color:#fff;padding:6px 12px;font-size:14px;font-family:inherit}
+nav{display:flex;overflow-x:auto;background:var(--suave);border-bottom:1px solid var(--linea);position:sticky;top:48px;z-index:4;scrollbar-width:none}
+nav button{flex:0 0 auto;border:0;background:none;padding:12px 14px;font-size:16px;font-family:inherit;color:#555;border-bottom:3px solid transparent}
+nav button.on{color:var(--verde);font-weight:bold;border-color:var(--verde)}
+main{padding:12px;padding-bottom:150px;max-width:720px;margin:auto}
+.card{background:#fffdf8;border:1px solid var(--linea);padding:12px 14px;margin:8px 0}
+.item{cursor:pointer}
+.item b,.card>b{display:block}
+.item small{color:#5f5a4e}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.big{font-size:28px;font-weight:bold;color:var(--verde)}
+.warn{color:var(--rojo);font-weight:bold}
+h2{font-size:17px;margin:20px 0 6px;padding-bottom:3px;border-bottom:1px solid var(--linea);font-weight:bold;color:var(--verde)}
+input,select,textarea{width:100%;padding:10px;font-size:17px;border:1px solid #9a927f;border-radius:2px;background:#fff;font-family:inherit}
+label{display:block;margin:10px 0 3px;font-weight:bold;font-size:15px}
+.search{margin:6px 0}
+#fab{position:fixed;right:16px;bottom:88px;padding:14px 20px;border:1px solid #1d3325;border-radius:2px;background:var(--verde);color:#fff;font-size:17px;font-family:inherit;letter-spacing:.03em;z-index:6}
+.btn{display:block;width:100%;padding:12px;margin:8px 0;border:1px solid #1d3325;border-radius:2px;background:var(--verde);color:#fff;font-size:17px;font-family:inherit}
+.btn.sec{background:#fffdf8;color:var(--tinta);border:1px solid #9a927f}
+.btn.red{background:var(--rojo);border-color:#5f120c}
+dialog{border:1px solid #777;border-radius:2px;padding:16px;width:min(560px,94vw);max-height:92vh;background:var(--papel)}
+dialog::backdrop{background:#0008}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.banner{background:#f1e7c8;border:1px solid #c9b98a;padding:10px 12px;margin:8px 0}
+.chip{display:inline-block;background:var(--suave);border:1px solid var(--linea);padding:3px 10px;margin:3px 4px 3px 0;font-size:15px}
+.ev{border-left:4px solid var(--verde)}
+</style>
+</head>
+<body>
+<header><h1>Mi Finca</h1></header>
+<nav id="tabs"></nav>
+<main id="main"></main>
+<button id="fab" aria-label="Agregar">+ Agregar</button>
+<dialog id="dlg"></dialog>
+<datalist id="animalesList"></datalist>
+<datalist id="potrerosList"></datalist>
+
+<script>
+// ========= Utilidades =========
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const hoy = () => new Date(Date.now() - new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+const money = n => '₡' + Number(n||0).toLocaleString('es-CR');
+const fmt = d => d ? d.split('-').reverse().join('/') : '';
+const addDays = (s,n) => { const d = new Date(s+'T12:00:00'); d.setDate(d.getDate()+n); return d.toISOString().slice(0,10); };
+const dec = n => Number(n).toLocaleString('es-CR', {maximumFractionDigits:2, minimumFractionDigits:2});
+function meses(s){
+  if(!s) return null;
+  const a = new Date(s+'T12:00:00'), b = new Date();
+  let m = (b.getFullYear()-a.getFullYear())*12 + b.getMonth()-a.getMonth();
+  if(b.getDate()<a.getDate()) m--;
+  return m<0 ? null : m;
+}
+function edad(s){
+  const m = meses(s);
+  if(m === null) return '';
+  return m>=12 ? `${Math.floor(m/12)} a ${m%12} m` : `${m} meses`;
+}
+
+// ========= Qué se registra (aquí se agregan o cambian campos) =========
+const SCHEMA = {
+  animales: {
+    label:'Animales', fields:[
+      {k:'id', l:'Número de arete / ID', t:'text', req:1},
+      {k:'nombre', l:'Nombre', t:'text'},
+      {k:'sexo', l:'Sexo', t:'select', o:['','Hembra','Macho']},
+      {k:'raza', l:'Raza', t:'text'},
+      {k:'nacimiento', l:'Fecha de nacimiento', t:'date'},
+      {k:'procedencia', l:'Procedencia', t:'select', o:['Nacido en la finca','Comprado']},
+      {k:'ubicacion', l:'Potrero donde está', t:'potrero'},
+      {k:'madre', l:'Madre (ID)', t:'animal'},
+      {k:'padre', l:'Padre (ID o nombre)', t:'text'},
+      {k:'estado', l:'Estado', t:'select', o:['Activo','Vendido','Muerto','Trasladado']},
+      {k:'notas', l:'Notas', t:'textarea'}],
+    title: r => r.id + (r.nombre ? ' · ' + r.nombre : ''),
+    sub: r => [r.sexo, categoria(r), r.raza, edad(r.nacimiento), r.estado, r.ubicacion].filter(Boolean).join(' · ')
+  },
+  potreros: {
+    label:'Potreros', fields:[
+      {k:'nombre', l:'Nombre del potrero', t:'text', req:1},
+      {k:'area', l:'Área (hectáreas)', t:'number'},
+      {k:'notas', l:'Notas (pasto, agua, cercas...)', t:'textarea'}],
+    title: r => r.nombre,
+    sub: r => { const n = enPotrero(r.nombre); return [r.area ? ha(r.area) + ' ha' : 'Área sin anotar', n.length + (n.length === 1 ? ' animal' : ' animales') + (n.length ? ': ' + n.slice(0,15).map(a => a.id).join(', ') + (n.length > 15 ? '...' : '') : '')].join(' · '); }
+  },
+  salud: {
+    label:'Salud', fields:[
+      {k:'animal', l:'Animal (ID)', t:'animal', req:1},
+      {k:'fecha', l:'Fecha', t:'date', req:1, def:1},
+      {k:'tipo', l:'Tipo', t:'select', o:['Vacuna','Desparasitación','Tratamiento','Vitaminas','Otro']},
+      {k:'producto', l:'Producto / medicina', t:'text'},
+      {k:'dosis', l:'Dosis', t:'text'},
+      {k:'retiro', l:'Días de retiro (no vender ni matar; mírelo en la etiqueta)', t:'number'},
+      {k:'proxima', l:'Próxima aplicación', t:'date'},
+      {k:'notas', l:'Notas', t:'textarea'}],
+    title: r => `${r.animal} — ${r.tipo}`,
+    sub: r => [fmt(r.fecha), r.producto, Number(r.retiro) > 0 ? 'Retiro hasta ' + fmt(addDays(r.fecha, Number(r.retiro))) : '', r.proxima ? 'Próxima: ' + fmt(r.proxima) : ''].filter(Boolean).join(' · ')
+  },
+  reproduccion: {
+    label:'Reproducción', fields:[
+      {k:'animal', l:'Hembra (ID)', t:'animal', req:1},
+      {k:'fecha', l:'Fecha', t:'date', req:1, def:1},
+      {k:'evento', l:'Evento', t:'select', o:['Monta','Inseminación','Diagnóstico de preñez','Parto','Aborto']},
+      {k:'toro', l:'Toro / pajilla', t:'text'},
+      {k:'resultado', l:'Resultado (diagnóstico)', t:'select', o:['','Positivo','Negativo']},
+      {k:'cria', l:'Cría (ID, si fue parto; se crea sola en Animales)', t:'text'},
+      {k:'sexoCria', l:'Sexo de la cría (si fue parto)', t:'select', o:['','Hembra','Macho']},
+      {k:'notas', l:'Notas', t:'textarea'}],
+    title: r => `${r.animal} — ${r.evento}`,
+    sub: r => [fmt(r.fecha), r.toro, r.resultado, r.cria ? 'Cría: ' + r.cria : ''].filter(Boolean).join(' · ')
+  },
+  controles: {
+    label:'Peso / Leche', fields:[
+      {k:'animal', l:'Animal (ID)', t:'animal', req:1},
+      {k:'fecha', l:'Fecha', t:'date', req:1, def:1},
+      {k:'tipo', l:'Qué se midió', t:'select', o:['Peso (kg)','Leche (litros)','Leche (kg)']},
+      {k:'valor', l:'Peso o cantidad de leche', t:'number', req:1},
+      {k:'notas', l:'Notas', t:'text'}],
+    title: r => `${r.animal} — ${r.valor} ${unidad(r.tipo)}`,
+    sub: r => [fmt(r.fecha), r.tipo].join(' · ')
+  },
+  movimientos: {
+    label:'Movimientos', fields:[
+      {k:'animal', l:'Animal (ID)', t:'animal', req:1},
+      {k:'fecha', l:'Fecha', t:'date', req:1, def:1},
+      {k:'tipo', l:'Qué pasó', t:'select', o:['Venta','Compra','Muerte','Traslado','Cambio de potrero']},
+      {k:'destino', l:'Comprador, vendedor o potrero (si cambia de potrero, escriba o elija el nuevo)', t:'destino'},
+      {k:'valor', l:'Valor (₡), si hubo dinero', t:'number'},
+      {k:'notas', l:'Notas (causa de muerte, etc.)', t:'textarea'}],
+    title: r => `${r.animal} — ${r.tipo}`,
+    sub: r => [fmt(r.fecha), r.destino, r.valor ? money(r.valor) : '', r.retiroInformado ? 'En retiro, comprador informado' : ''].filter(Boolean).join(' · ')
+  },
+  finanzas: {
+    label:'Dinero', fields:[
+      {k:'fecha', l:'Fecha', t:'date', req:1, def:1},
+      {k:'tipo', l:'Tipo', t:'select', o:['Ingreso','Gasto']},
+      {k:'concepto', l:'Concepto (ej: alimento, veterinario)', t:'text', req:1},
+      {k:'monto', l:'Monto (₡)', t:'number', req:1},
+      {k:'animal', l:'Animal relacionado (opcional)', t:'animal'}],
+    title: r => `${r.tipo === 'Ingreso' ? '+' : '−'} ${money(r.monto)} · ${r.concepto}`,
+    sub: r => [fmt(r.fecha), r.animal].filter(Boolean).join(' · ')
+  }
+};
+const KEYS = Object.keys(SCHEMA);
+
+// ========= Datos (se guardan en el teléfono) =========
+const KEY = 'finca_v1';
+const KEY_RO = 'finca_lectura';
+let db = {}, RO = false;
+try { db = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch(e) { db = {}; }
+try { const ro = localStorage.getItem(KEY_RO); if(ro){ db = JSON.parse(ro); RO = true; } } catch(e) { RO = false; }
+KEYS.forEach(k => db[k] = db[k] || []);
+db._ultimoRespaldo = db._ultimoRespaldo || '';
+const save = () => { if(RO) return; db._guardado = new Date().toISOString(); localStorage.setItem(KEY, JSON.stringify(db)); };
+
+// ========= Cálculos =========
+const activo = a => !['Vendido','Muerto','Trasladado'].includes(a.estado);
+function categoria(a){
+  const m = meses(a.nacimiento);
+  if(m !== null && m < 8) return 'Ternero/a';
+  if(a.sexo === 'Hembra'){
+    const pario = db.reproduccion.some(r => r.animal === a.id && r.evento === 'Parto');
+    return (pario || (m !== null && m >= 30)) ? 'Vaca' : 'Novilla';
+  }
+  if(a.sexo === 'Macho') return (m !== null && m >= 24) ? 'Toro / novillo' : 'Macho joven';
+  return '';
+}
+const ha = n => Number(n).toLocaleString('es-CR', {maximumFractionDigits:2});
+const enPotrero = nombre => db.animales.filter(a => a.estado === 'Activo' && a.ubicacion === nombre);
+const unidad = tipo => { const m = /\(([^)]+)\)/.exec(tipo || ''); return m ? m[1] : 'kg'; };
+const pesos = id => db.controles.filter(r => r.animal === id && r.tipo === 'Peso (kg)' && r.valor !== '' && !isNaN(Number(r.valor))).sort((a,b) => (a.fecha||'').localeCompare(b.fecha||''));
+function gdp(id){
+  const p = pesos(id); if(p.length < 2) return null;
+  const a = p[p.length-2], b = p[p.length-1];
+  const d = (new Date(b.fecha+'T12:00:00') - new Date(a.fecha+'T12:00:00')) / 864e5;
+  return d > 0 ? (Number(b.valor) - Number(a.valor)) / d : null;
+}
+function retiroHasta(id){
+  let max = '';
+  db.salud.forEach(r => { if(r.animal === id && Number(r.retiro) > 0){ const f = addDays(r.fecha, Number(r.retiro)); if(f > max) max = f; } });
+  return max;
+}
+function eventosDe(id){
+  const o = [];
+  db.salud.filter(r => r.animal === id).forEach(r => o.push({f:r.fecha, k:'salud', r, t:'' + r.tipo, s:SCHEMA.salud.sub(r)}));
+  db.reproduccion.filter(r => r.animal === id).forEach(r => o.push({f:r.fecha, k:'reproduccion', r, t:'' + r.evento, s:SCHEMA.reproduccion.sub(r)}));
+  db.controles.filter(r => r.animal === id).forEach(r => o.push({f:r.fecha, k:'controles', r, t:'' + r.valor + ' ' + unidad(r.tipo), s:r.tipo}));
+  db.movimientos.filter(r => r.animal === id).forEach(r => o.push({f:r.fecha, k:'movimientos', r, t:'' + r.tipo, s:SCHEMA.movimientos.sub(r)}));
+  db.finanzas.filter(r => r.animal === id).forEach(r => o.push({f:r.fecha, k:'finanzas', r, t:'' + r.tipo + ' ' + money(r.monto), s:r.concepto}));
+  return o.sort((a,b) => (b.f||'').localeCompare(a.f||''));
+}
+
+// ========= Pantallas =========
+let tab = 'resumen', q = '', ficha = null;
+function renderTabs(){
+  const all = [['resumen','Resumen'], ...KEYS.map(k => [k, SCHEMA[k].label]), ['mas','Más']];
+  $('#tabs').innerHTML = all.map(([k,l]) => `<button class="${k===tab?'on':''}" data-t="${k}">${l}</button>`).join('');
+  $('#tabs').querySelectorAll('button').forEach(b => b.onclick = () => { tab = b.dataset.t; q = ''; ficha = null; render(); window.scrollTo(0,0); });
+  $('#fab').style.display = (SCHEMA[tab] && !RO && !(tab === 'animales' && ficha)) ? 'block' : 'none';
+}
+function renderRO(){
+  const h = $('header'); let b = $('#roBar');
+  if(RO){
+    if(!b){ b = document.createElement('div'); b.id = 'roBar'; h.appendChild(b); }
+    b.innerHTML = `<span>Solo lectura · datos del ${db._guardado ? fmt(db._guardado.slice(0,10)) : 'respaldo'}</span><button id="bSalirRO">Salir</button>`;
+    $('#bSalirRO').onclick = salirLectura;
+  } else if(b) b.remove();
+  $('#tabs').style.top = h.offsetHeight + 'px';
+}
+function render(){
+  renderTabs();
+  renderRO();
+  $('#potrerosList').innerHTML = db.potreros.map(p => `<option value="${esc(p.nombre)}">`).join('');
+  $('#animalesList').innerHTML = db.animales.map(a => `<option value="${esc(a.id)}">${esc(a.nombre||'')}</option>`).join('');
+  if(tab === 'resumen') return renderResumen();
+  if(tab === 'mas') return renderMas();
+  if(tab === 'animales' && ficha) return renderFicha();
+  renderLista();
+}
+function renderLista(){
+  const S = SCHEMA[tab];
+  let rows = db[tab].slice();
+  if(tab === 'potreros') rows.sort((a,b) => String(a.nombre).localeCompare(String(b.nombre), 'es', {numeric:true}));
+  else if(tab !== 'animales') rows.sort((a,b) => (b.fecha||'').localeCompare(a.fecha||''));
+  else rows.sort((a,b) => String(a.id).localeCompare(String(b.id), 'es', {numeric:true}));
+  const ql = q.toLowerCase();
+  if(ql) rows = rows.filter(r => JSON.stringify(Object.values(r)).toLowerCase().includes(ql));
+  let resumenPot = '';
+  if(tab === 'potreros' && db.potreros.length){
+    const total = db.potreros.reduce((s,p) => s + (Number(p.area) || 0), 0);
+    const nombres = db.potreros.map(p => p.nombre);
+    const sin = db.animales.filter(a => a.estado === 'Activo' && !nombres.includes(a.ubicacion)).length;
+    resumenPot = `<div class="card"><div class="big">${db.potreros.length}</div>${db.potreros.length === 1 ? 'potrero' : 'potreros'} · ${ha(total)} ha en total${sin ? `<br><small>${sin} animal(es) activos sin potrero asignado</small>` : ''}</div>`;
+  }
+  $('#main').innerHTML = resumenPot + `<input class="search" id="q" type="search" placeholder="Buscar..." value="${esc(q)}">` +
+    (rows.length ? rows.map(r => `<div class="card item" data-id="${r._id}"><b>${esc(S.title(r))}</b><small>${esc(S.sub(r))}</small></div>`).join('')
+                 : `<p style="color:#666;text-align:center;margin-top:40px">Todavía no hay registros.<br>${RO ? '' : 'Toque el botón + Agregar.'}</p>`);
+  $('#q').oninput = e => { q = e.target.value; const pos = q.length; renderLista(); const i = $('#q'); i.focus(); i.setSelectionRange(pos,pos); };
+  $('#main').querySelectorAll('.item').forEach(c => c.onclick = () => {
+    if(tab === 'animales'){ ficha = c.dataset.id; render(); window.scrollTo(0,0); }
+    else openForm(tab, db[tab].find(r => r._id === c.dataset.id));
+  });
+}
+function renderFicha(){
+  const a = db.animales.find(r => r._id === ficha);
+  if(!a){ ficha = null; return renderLista(); }
+  const p = pesos(a.id), ult = p[p.length-1], g = gdp(a.id), rh = retiroHasta(a.id), t = hoy();
+  const crias = db.animales.filter(x => x.madre === a.id).map(x => x.id);
+  const evs = eventosDe(a.id);
+  $('#main').innerHTML =
+    `<button class="btn sec" id="bBack">← Animales</button>
+    <div class="card"><div class="big">${esc(a.id)}</div><b>${esc(a.nombre || 'Sin nombre')}</b><br><small>${esc(SCHEMA.animales.sub(a))}</small>
+      <br><small>${esc([a.procedencia, a.madre ? 'Madre: ' + a.madre : '', a.padre ? 'Padre: ' + a.padre : '', crias.length ? 'Crías: ' + crias.join(', ') : ''].filter(Boolean).join(' · '))}</small>
+      ${a.notas ? `<br><small>${esc(a.notas)}</small>` : ''}</div>
+    <div class="grid">
+      <div class="card"><small>Peso actual</small><div class="big">${ult ? esc(ult.valor) + ' kg' : '—'}</div><small>${ult ? fmt(ult.fecha) : 'Sin pesajes'}</small></div>
+      <div class="card"><small>Ganancia diaria</small><div class="big">${g === null ? '—' : dec(g)}</div><small>${g === null ? 'Faltan 2 pesajes' : 'kg al día (últimos 2 pesajes)'}</small></div>
+    </div>` +
+    (rh && rh > t ? `<div class="banner">Período de retiro: no vender ni matar antes del <b>${fmt(rh)}</b>.</div>` : '') +
+    (RO ? '' : `<div class="row"><button class="btn" data-a="controles">Pesar</button><button class="btn" data-a="salud">Tratar</button></div>
+    <div class="row"><button class="btn" data-a="reproduccion">Reproducción</button><button class="btn" data-a="movimientos">Mover / vender</button></div>
+    <button class="btn sec" id="bEdit">Editar datos del animal</button>`) +
+    `<h2>Historial</h2>` +
+    (evs.length ? evs.map((e,i) => `<div class="card item ev" data-i="${i}"><b>${esc(e.t)}</b><small>${esc(fmt(e.f))}${e.s ? ' · ' + esc(e.s) : ''}</small></div>`).join('') : '<div class="card"><small>Todavía no hay eventos de este animal.</small></div>');
+  $('#bBack').onclick = () => { ficha = null; render(); window.scrollTo(0,0); };
+  if(!RO){
+    const pre = {animal: a.id};
+    $('#main').querySelectorAll('[data-a]').forEach(b => b.onclick = () => openForm(b.dataset.a, null, b.dataset.a === 'controles' ? {...pre, tipo:'Peso (kg)'} : pre));
+    $('#bEdit').onclick = () => openForm('animales', a);
+  }
+  $('#main').querySelectorAll('.ev').forEach(c => c.onclick = () => { const e = evs[Number(c.dataset.i)]; openForm(e.k, e.r); });
+}
+function renderResumen(){
+  const activos = db.animales.filter(activo);
+  const hembras = activos.filter(a => a.sexo === 'Hembra').length;
+  const machos = activos.filter(a => a.sexo === 'Macho').length;
+  const t = hoy(), lim = addDays(t, 30);
+  const cats = {}; activos.forEach(a => { const c = categoria(a) || 'Sin clasificar'; cats[c] = (cats[c]||0) + 1; });
+  const proximos = db.salud.filter(r => r.proxima && r.proxima <= lim).sort((a,b) => a.proxima.localeCompare(b.proxima)).slice(0,8);
+  const retiros = activos.map(a => ({id:a.id, f:retiroHasta(a.id)})).filter(x => x.f > t).sort((a,b) => a.f.localeCompare(b.f));
+  const sinPesar = activos.filter(a => { const p = pesos(a.id); return !p.length || p[p.length-1].fecha < addDays(t, -60); }).map(a => a.id);
+  const partos = db.reproduccion
+    .filter(r => r.evento === 'Monta' || r.evento === 'Inseminación')
+    .filter(r => !db.reproduccion.some(x => x.animal === r.animal && x.fecha > r.fecha &&
+        (x.evento === 'Parto' || x.evento === 'Aborto' || (x.evento === 'Diagnóstico de preñez' && x.resultado === 'Negativo'))))
+    .map(r => ({animal:r.animal, fecha:addDays(r.fecha, 283)}))
+    .sort((a,b) => a.fecha.localeCompare(b.fecha)).slice(0,8);
+  const mes = t.slice(0,7);
+  const fm = db.finanzas.filter(r => (r.fecha||'').startsWith(mes));
+  const mm = db.movimientos.filter(r => (r.fecha||'').startsWith(mes) && Number(r.valor) > 0);
+  const suma = (arr, f) => arr.reduce((s,r) => s + Number(f(r)||0), 0);
+  const ing = suma(fm.filter(r => r.tipo === 'Ingreso'), r => r.monto) + suma(mm.filter(r => r.tipo === 'Venta'), r => r.valor);
+  const gas = suma(fm.filter(r => r.tipo === 'Gasto'), r => r.monto) + suma(mm.filter(r => r.tipo === 'Compra'), r => r.valor);
+  const dias = db._ultimoRespaldo ? Math.floor((Date.now() - new Date(db._ultimoRespaldo)) / 864e5) : null;
+  $('#main').innerHTML =
+    (!RO && (dias === null || dias >= 30) && (db.animales.length || db.salud.length) ? `<div class="banner">${dias === null ? 'Nunca ha hecho un respaldo.' : `Hace ${dias} días del último respaldo.`} Vaya a <b>Más</b> y envíe una copia por WhatsApp.</div>` : '') +
+    `<div class="grid">
+      <div class="card"><div class="big">${activos.length}</div>animales activos</div>
+      <div class="card"><div class="big">${hembras} / ${machos}</div>hembras / machos</div>
+    </div>` +
+    (Object.keys(cats).length ? `<div class="card"><small>Por categoría</small><br>${Object.entries(cats).map(([c,n]) => `<span class="chip">${esc(c)}: <b>${n}</b></span>`).join('')}</div>` : '') +
+    (db.potreros.length ? `<div class="card"><small>Potreros: ${db.potreros.length} · ${ha(db.potreros.reduce((s,p) => s + (Number(p.area)||0), 0))} ha</small><br>${db.potreros.map(p => `<span class="chip">${esc(p.nombre)}: <b>${enPotrero(p.nombre).length}</b></span>`).join('')}</div>` : '') +
+    (retiros.length ? `<h2>En período de retiro</h2>` + retiros.map(x => `<div class="card"><b>${esc(x.id)}</b><small>No vender ni matar antes del ${fmt(x.f)}</small></div>`).join('') : '') +
+    (sinPesar.length && db.animales.length ? `<h2>Sin pesar hace más de 60 días</h2><div class="card"><small>${sinPesar.length} animal(es): ${esc(sinPesar.slice(0,12).join(', '))}${sinPesar.length > 12 ? '…' : ''}</small></div>` : '') +
+    `<h2>Salud: próximos 30 días</h2>` +
+    (proximos.length ? proximos.map(r => `<div class="card"><b>${esc(r.animal)} — ${esc(r.tipo)}</b><small class="${r.proxima < t ? 'warn' : ''}">${r.proxima < t ? 'VENCIDO · ' : ''}${fmt(r.proxima)} ${esc(r.producto||'')}</small></div>`).join('') : '<div class="card"><small>Nada pendiente.</small></div>') +
+    `<h2>Partos estimados</h2><small>(283 días desde monta o inseminación)</small>` +
+    (partos.length ? partos.map(p => `<div class="card"><b>${esc(p.animal)}</b><small>${fmt(p.fecha)}</small></div>`).join('') : '<div class="card"><small>Sin hembras servidas pendientes.</small></div>') +
+    `<h2>Este mes</h2>
+    <div class="grid"><div class="card"><small>Ingresos</small><div class="big">${money(ing)}</div></div><div class="card"><small>Gastos</small><div class="big">${money(gas)}</div></div></div>
+    <div class="card"><small>Balance (incluye compras y ventas de animales)</small> <b class="${ing-gas<0?'warn':''}">${money(ing-gas)}</b></div>`;
+}
+function renderMas(){
+  $('#main').innerHTML = (RO ? `
+    <h2>Está viendo datos de otra finca</h2>
+    <div class="card"><small>Esta pantalla solo muestra el respaldo que abrió. No cambia nada de sus propios datos. Al salir vuelve a los suyos.</small>
+      <button class="btn" id="bSalir">Salir de solo lectura</button>
+    </div>` : `
+    <h2>Respaldo (muy importante)</h2>
+    <div class="card"><small>Los datos viven en este teléfono. Haga un respaldo cada mes y envíelo por WhatsApp o correo para no perder nada.</small>
+      <button class="btn" id="bShare">Enviar respaldo (WhatsApp / correo)</button>
+      <button class="btn sec" id="bJson">Descargar respaldo</button>
+      <button class="btn sec" id="bImp">Restaurar desde un respaldo</button>
+      <input type="file" id="fImp" accept=".json" hidden>
+    </div>
+    <h2>Ver la finca de otra persona</h2>
+    <div class="card"><small>Si le envían un respaldo por WhatsApp, ábralo aquí para verlo sin cambiar nada y sin mezclarlo con sus datos.</small>
+      <button class="btn sec" id="bRO">Abrir respaldo en solo lectura</button>
+      <input type="file" id="fRO" accept=".json" hidden>
+    </div>`) + `
+    <h2>Pasar a Excel</h2>
+    <div class="card"><small>Descargue una tabla para abrir en Excel o Google Sheets.</small>
+      ${KEYS.map(k => `<button class="btn sec" data-csv="${k}">${SCHEMA[k].label} (.csv)</button>`).join('')}
+    </div>
+    <div style="text-align:center;color:#6b665a;font-size:13px;margin-top:28px;padding-top:14px;border-top:1px solid #cfc8b8;line-height:1.7">
+      <div style="font-style:italic;font-size:14px">“Lo que no se mide no se mejora”</div>
+      <div style="letter-spacing:.08em">MI FINCA · Versión 3</div>
+      <div>© 2026 BTR</div>
+    </div>`;
+  if(RO){ $('#bSalir').onclick = salirLectura; }
+  else {
+    $('#bShare').onclick = compartir;
+    $('#bJson').onclick = () => descargar(backupBlob(), nombreRespaldo());
+    $('#bImp').onclick = () => $('#fImp').click();
+    $('#fImp').onchange = restaurar;
+    $('#bRO').onclick = () => $('#fRO').click();
+    $('#fRO').onchange = abrirLectura;
+  }
+  $('#main').querySelectorAll('[data-csv]').forEach(b => b.onclick = () => csv(b.dataset.csv));
+}
+
+// ========= Formulario =========
+function efectos(key, d){
+  const a = db.animales.find(x => x.id === d.animal);
+  if(key === 'movimientos'){
+    if(d.tipo === 'Compra' && !a && d.animal) db.animales.push({_id:uid(), id:d.animal, estado:'Activo', procedencia:'Comprado' });
+    const b = db.animales.find(x => x.id === d.animal);
+    if(b){
+      if(d.tipo === 'Venta') b.estado = 'Vendido';
+      if(d.tipo === 'Muerte') b.estado = 'Muerto';
+      if(d.tipo === 'Traslado') b.estado = 'Trasladado';
+      if(d.tipo === 'Cambio de potrero' && d.destino) b.ubicacion = d.destino;
+    }
+  }
+  if(key === 'reproduccion' && d.evento === 'Parto' && d.cria && !db.animales.some(x => x.id === d.cria))
+    db.animales.push({_id:uid(), id:d.cria, sexo:d.sexoCria || '', madre:d.animal, nacimiento:d.fecha, estado:'Activo', procedencia:'Nacido en la finca'});
+}
+function openForm(key, rec, pre){
+  if(RO) return;
+  pre = pre || {};
+  const S = SCHEMA[key];
+  const dlg = $('#dlg');
+  const campo = f => {
+    const v = rec ? (rec[f.k] ?? '') : (pre[f.k] ?? (f.def ? hoy() : ''));
+    const base = `name="${f.k}" ${f.req ? 'required' : ''}`;
+    let inp;
+    if(f.t === 'select') inp = `<select ${base}>${f.o.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+    else if(f.t === 'textarea') inp = `<textarea ${base} rows="3">${esc(v)}</textarea>`;
+    else if(f.t === 'potrero'){
+      const nombres = db.potreros.map(p => p.nombre);
+      if(!nombres.length) inp = `<input ${base} type="text" value="${esc(v)}" placeholder="Aún no hay potreros: créelos en la pestaña Potreros">`;
+      else { const op = ['', ...nombres]; if(v && !op.includes(v)) op.push(v); inp = `<select ${base}>${op.map(o => `<option value="${esc(o)}" ${o === v ? 'selected' : ''}>${esc(o || '(sin potrero)')}</option>`).join('')}</select>`; }
+    }
+    else if(f.t === 'destino') inp = `<input ${base} type="text" list="potrerosList" autocomplete="off" value="${esc(v)}">`;
+    else if(f.t === 'animal') inp = `<input ${base} list="animalesList" autocomplete="off" value="${esc(v)}">`;
+    else if(f.t === 'number') inp = `<input ${base} type="number" step="any" inputmode="decimal" value="${esc(v)}">`;
+    else if(f.t === 'date') inp = `<input ${base} type="date" value="${esc(v)}">`;
+    else inp = `<input ${base} type="text" value="${esc(v)}">`;
+    return `<label>${f.l}</label>${inp}`;
+  };
+  dlg.innerHTML = `<form id="frm"><h2 style="margin-top:0">${rec ? 'Editar' : 'Nuevo'}: ${S.label}</h2>${S.fields.map(campo).join('')}
+    <button class="btn" type="submit">Guardar</button>
+    <button class="btn sec" type="button" id="bCan">Cancelar</button>
+    ${rec ? '<button class="btn red" type="button" id="bDel">Borrar este registro</button>' : ''}</form>`;
+  dlg.showModal();
+  $('#bCan').onclick = () => dlg.close();
+  if(rec) $('#bDel').onclick = () => {
+    const nAn = key === 'potreros' ? enPotrero(rec.nombre).length : 0;
+    const msg = nAn ? `Este potrero tiene ${nAn} animal(es). Si lo borra, esos animales quedarán sin potrero. ¿Borrar de todos modos?` : '¿Seguro que desea borrar este registro?';
+    if(confirm(msg)){ db[key] = db[key].filter(r => r._id !== rec._id); if(key === 'animales') ficha = null; if(key === 'potreros') db.animales.forEach(a => { if(a.ubicacion === rec.nombre) a.ubicacion = ''; }); save(); dlg.close(); render(); } };
+  $('#frm').onsubmit = e => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    if(key === 'animales' && db.animales.some(a => a.id === d.id && (!rec || a._id !== rec._id))){ alert('Ya existe un animal con ese número.'); return; }
+    if(key === 'potreros'){
+      d.nombre = d.nombre.trim();
+      if(db.potreros.some(x => x.nombre === d.nombre && (!rec || x._id !== rec._id))){ alert('Ya existe un potrero con ese nombre.'); return; }
+      if(rec && rec.nombre !== d.nombre) db.animales.forEach(a => { if(a.ubicacion === rec.nombre) a.ubicacion = d.nombre; });
+    }
+    if(key === 'movimientos' && d.tipo === 'Venta'){
+      const rh = retiroHasta(d.animal);
+      if(rh && rh > d.fecha && !(rec && rec.retiroInformado)){
+        if(!confirm(`Este animal está en período de retiro hasta el ${fmt(rh)}.\n\nSe puede vender si el comprador lo sabe.\n¿Ya se lo informó al comprador y desea registrar la venta?`)) return;
+        d.retiroInformado = 'Sí';
+        d.notas = ((d.notas || '') + ' Vendido en período de retiro (hasta ' + fmt(rh) + '); comprador informado.').trim();
+      }
+    }
+    if(rec) Object.assign(rec, d); else db[key].push({_id: uid(), ...d});
+    efectos(key, d);
+    save(); dlg.close(); render();
+  };
+}
+$('#fab').onclick = () => openForm(tab);
+
+// ========= Respaldo, solo lectura y exportar =========
+const nombreRespaldo = () => `respaldo-finca-${hoy()}.json`;
+const backupBlob = () => new Blob([JSON.stringify(db)], {type:'application/json'});
+function descargar(blob, nombre){
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function marcarRespaldo(){ db._ultimoRespaldo = new Date().toISOString(); save(); }
+async function compartir(){
+  const file = new File([backupBlob()], nombreRespaldo(), {type:'application/json'});
+  if(navigator.canShare && navigator.canShare({files:[file]})){
+    try { await navigator.share({files:[file], title:'Respaldo Mi Finca'}); marcarRespaldo(); alert('Respaldo enviado.'); } catch(e) {}
+  } else { descargar(file, file.name); marcarRespaldo(); alert('Su navegador no puede compartir directo; se descargó el archivo. Envíelo por WhatsApp o correo.'); }
+}
+function restaurar(e){
+  const f = e.target.files[0]; if(!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      const n = JSON.parse(r.result);
+      if(!n.animales) throw 0;
+      if(!confirm('Esto REEMPLAZA todos los datos actuales por los del respaldo. ¿Continuar?')) return;
+      db = n; KEYS.forEach(k => db[k] = db[k] || []); save(); tab = 'resumen'; ficha = null; render(); alert('Datos restaurados.');
+    } catch(err) { alert('Ese archivo no es un respaldo válido.'); }
+  };
+  r.readAsText(f);
+}
+function abrirLectura(e){
+  const f = e.target.files[0]; if(!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      const n = JSON.parse(r.result);
+      if(!n.animales) throw 0;
+      localStorage.setItem(KEY_RO, r.result);
+      location.reload();
+    } catch(err) { alert('Ese archivo no es un respaldo válido.'); }
+  };
+  r.readAsText(f);
+}
+function salirLectura(){ localStorage.removeItem(KEY_RO); location.reload(); }
+function csv(key){
+  const S = SCHEMA[key], c = v => '"' + String(v ?? '').replace(/"/g,'""') + '"';
+  const lines = [S.fields.map(f => c(f.l)).join(',')].concat(db[key].map(r => S.fields.map(f => c(r[f.k])).join(',')));
+  descargar(new Blob(['\ufeff' + lines.join('\n')], {type:'text/csv;charset=utf-8'}), `${key}-${hoy()}.csv`);
+}
+
+// ========= Arranque =========
+render();
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if(navigator.storage && navigator.storage.persist) navigator.storage.persist();
+</script>
+</body>
+</html>
