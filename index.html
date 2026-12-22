@@ -451,9 +451,11 @@ function descargar(blob, nombre){
 function marcarRespaldo(){ db._ultimoRespaldo = new Date().toISOString(); save(); }
 async function compartir(){
   const file = new File([backupBlob()], nombreRespaldo(), {type:'application/json'});
+  const bajar = motivo => { descargar(file, file.name); marcarRespaldo(); alert(motivo + '\n\nSe descargó el archivo "' + file.name + '" en este teléfono (carpeta Descargas). Ábralo desde WhatsApp con el clip: Documento, y elíjalo de Descargas.'); };
   if(navigator.canShare && navigator.canShare({files:[file]})){
-    try { await navigator.share({files:[file], title:'Respaldo Mi Finca'}); marcarRespaldo(); alert('Respaldo enviado.'); } catch(e) {}
-  } else { descargar(file, file.name); marcarRespaldo(); alert('Su navegador no puede compartir directo; se descargó el archivo. Envíelo por WhatsApp o correo.'); }
+    try { await navigator.share({files:[file], title:'Respaldo Mi Finca'}); marcarRespaldo(); alert('Respaldo enviado.'); }
+    catch(e) { if(e && e.name === 'AbortError') return; bajar('No se pudo abrir el menú para compartir.'); }
+  } else { bajar('Este navegador no puede compartir el archivo directo.'); }
 }
 function restaurar(e){
   const f = e.target.files[0]; if(!f) return;
